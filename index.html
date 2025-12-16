@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Secret Santa Finder</title>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      box-sizing: border-box;
+    }
+    
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    
+    .fade-in {
+      animation: fadeIn 0.5s ease-out;
+    }
+    
+    @keyframes slideIn {
+      from { transform: translateX(-100%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    
+    .slide-in {
+      animation: slideIn 0.6s ease-out forwards;
+    }
+    
+    .result-bar {
+      transition: width 1s ease-out;
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+ </head>
+ <body class="h-full">
+  <main id="app" class="w-full h-full overflow-auto"></main>
+  <script>
+    const defaultConfig = {
+      background_color: "#0f172a",
+      card_color: "#1e293b",
+      primary_action_color: "#dc2626",
+      secondary_color: "#10b981",
+      text_color: "#f1f5f9",
+      font_family: "Arial",
+      font_size: 16,
+      app_title: "🎅 Secret Santa Finder",
+      subtitle: "Vote to Reveal the Secret Santa!",
+      instruction_text: "Who do you think is the Secret Santa? Cast your vote below:",
+      vote_button_text: "Cast Vote",
+      results_title: "Voting Results"
+    };
+
+    const members = [
+      "Alice Johnson",
+      "Bob Smith",
+      "Carol Williams",
+      "David Brown",
+      "Emma Davis",
+      "Frank Miller",
+      "Grace Wilson",
+      "Henry Moore",
+      "Iris Taylor",
+      "Jack Anderson"
+    ];
+
+    let allVotes = [];
+    let hasVoted = false;
+    let isSubmitting = false;
+
+    const dataHandler = {
+      onDataChanged(data) {
+        allVotes = data;
+        renderApp();
+      }
+    };
+
+    async function submitVote(event) {
+      event.preventDefault();
+      
+      if (isSubmitting) return;
+      
+      const voterName = document.getElementById('voter-name').value.trim();
+      const votedFor = document.getElementById('voted-for').value;
+      
+      if (!voterName || !votedFor) {
+        showMessage("Please enter your name and select who you think is Secret Santa!", false);
+        return;
+      }
+      
+      const alreadyVoted = allVotes.find(vote => vote.voter_name.toLowerCase() === voterName.toLowerCase());
+      if (alreadyVoted) {
+        showMessage("You have already voted! Each person can only vote once.", false);
+        return;
+      }
+      
+      if (allVotes.length >= 999) {
+        showMessage("Maximum vote limit reached. Please contact the administrator.", false);
+        return;
+      }
+      
+      isSubmitting = true;
+      const submitButton = document.getElementById('submit-btn');
+      const originalText = submitButton.textContent;
+      submitButton.disabled = true;
+      submitButton.textContent = "Submitting...";
+      
+      const voteData = {
+        voter_name: voterName,
+        voted_for: votedFor,
+        timestamp: new Date().toISOString()
+      };
+      
+      const result = await window.dataSdk.create(voteData);
+      
+      isSubmitting = false;
+      submitButton.disabled = false;
+      submitButton.textContent = originalText;
+      
+      if (result.isOk) {
+        hasVoted = true;
+        showMessage("✅ Vote submitted successfully!", true);
+        document.getElementById('vote-form').reset();
+      } else {
+        showMessage("❌ Error submitting vote. Please try again.", false);
+      }
+    }
+
+    function showMessage(message, isSuccess) {
+      const messageDiv = document.getElementById('message');
+      const config = window.elementSdk?.config || defaultConfig;
+      
+      messageDiv.textContent = message;
+      messageDiv.style.color = config.text_color || defaultConfig.text_color;
+      messageDiv.style.backgroundColor = isSuccess 
+        ? (config.secondary_color || defaultConfig.secondary_color) + '33'
+        : (config.primary_action_color || defaultConfig.primary_action_color) + '33';
+      messageDiv.classList.remove('hidden');
+      messageDiv.classList.add('fade-in');
+      
+      setTimeout(() => {
+        messageDiv.classList.add('hidden');
+      }, 4000);
+    }
+
+    function calculateResults() {
+      const voteCounts = {};
+      members.forEach(member => {
+        voteCounts[member] = 0;
+      });
+      
+      allVotes.forEach(vote => {
+        if (voteCounts.hasOwnProperty(vote.voted_for)) {
+          voteCounts[vote.voted_for]++;
+        }
+      });
+      
+      const sortedResults = Object.entries(voteCounts)
+        .sort((a, b) => b[1] - a[1]);
+      
+      return sortedResults;
+    }
+
+    function renderApp() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const app = document.getElementById('app');
+      const customFont = config.font_family || defaultConfig.font_family;
+      const baseSize = config.font_size || defaultConfig.font_size;
+      const baseFontStack = 'Arial, sans-serif';
+      
+      app.style.backgroundColor = config.background_color || defaultConfig.background_color;
+      app.style.fontFamily = `${customFont}, ${baseFontStack}`;
+      
+      const results = calculateResults();
+      const totalVotes = allVotes.length;
+      const maxVotes = results.length > 0 ? results[0][1] : 0;
+      
+      app.innerHTML = `
+        <div class="min-h-full flex flex-col items-center justify-start p-8">
+          <div class="w-full max-w-4xl">
+            <h1 id="app-title" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 2.5}px;" class="font-bold text-center mb-3">${config.app_title || defaultConfig.app_title}</h1>
+            
+            <p id="subtitle" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 1.2}px;" class="text-center mb-8 opacity-90">${config.subtitle || defaultConfig.subtitle}</p>
+            
+            <div id="message" class="hidden mb-6 p-4 rounded-lg text-center font-semibold" style="font-size: ${baseSize}px;"></div>
+            
+            <div class="grid md:grid-cols-2 gap-8 mb-8">
+              <div style="background-color: ${config.card_color || defaultConfig.card_color};" class="p-6 rounded-xl shadow-lg">
+                <h2 style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 1.5}px;" class="font-bold mb-4">Cast Your Vote</h2>
+                
+                <p id="instruction-text" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 0.9}px;" class="mb-6 opacity-80">${config.instruction_text || defaultConfig.instruction_text}</p>
+                
+                <form id="vote-form" class="space-y-4">
+                  <div>
+                    <label for="voter-name" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize}px;" class="block mb-2 font-semibold">Your Name:</label>
+                    <input type="text" id="voter-name" placeholder="Enter your name" style="background-color: ${config.background_color || defaultConfig.background_color}; color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize}px;" class="w-full p-3 rounded-lg border-2 border-transparent focus:border-opacity-50 outline-none" required>
+                  </div>
+                  
+                  <div>
+                    <label for="voted-for" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize}px;" class="block mb-2 font-semibold">Who is Secret Santa?</label>
+                    <select id="voted-for" style="background-color: ${config.background_color || defaultConfig.background_color}; color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize}px;" class="w-full p-3 rounded-lg border-2 border-transparent focus:border-opacity-50 outline-none" required>
+                      <option value="">Select a person...</option>
+                      ${members.map(member => `<option value="${member}">${member}</option>`).join('')}
+                    </select>
+                  </div>
+                  
+                  <button type="submit" id="submit-btn" style="background-color: ${config.primary_action_color || defaultConfig.primary_action_color}; color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 1.1}px;" class="w-full py-3 rounded-lg font-bold hover:opacity-90 transition-opacity">
+                    ${config.vote_button_text || defaultConfig.vote_button_text}
+                  </button>
+                </form>
+              </div>
+              
+              <div style="background-color: ${config.card_color || defaultConfig.card_color};" class="p-6 rounded-xl shadow-lg">
+                <h2 id="results-title" style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 1.5}px;" class="font-bold mb-4">${config.results_title || defaultConfig.results_title}</h2>
+                
+                <p style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize}px;" class="mb-6 opacity-80">Total Votes: <span class="font-bold" style="color: ${config.secondary_color || defaultConfig.secondary_color};">${totalVotes}</span></p>
+                
+                ${totalVotes === 0 ? `
+                  <p style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 0.9}px;" class="text-center opacity-60 py-8">No votes yet. Be the first to vote!</p>
+                ` : `
+                  <div class="space-y-3">
+                    ${results.map((result, index) => {
+                      const [name, votes] = result;
+                      const percentage = totalVotes > 0 ? (votes / totalVotes * 100).toFixed(1) : 0;
+                      const barWidth = maxVotes > 0 ? (votes / maxVotes * 100) : 0;
+                      const isLeader = index === 0 && votes > 0;
+                      
+                      return `
+                        <div class="slide-in" style="animation-delay: ${index * 0.1}s; opacity: 0;">
+                          <div class="flex items-center justify-between mb-1">
+                            <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 0.9}px;" class="font-semibold ${isLeader ? 'flex items-center' : ''}">
+                              ${isLeader ? '👑 ' : ''}${name}
+                            </span>
+                            <span style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 0.85}px;" class="opacity-80">${votes} votes (${percentage}%)</span>
+                          </div>
+                          <div style="background-color: ${config.background_color || defaultConfig.background_color};" class="h-6 rounded-full overflow-hidden">
+                            <div class="result-bar h-full rounded-full" style="width: ${barWidth}%; background-color: ${isLeader ? (config.secondary_color || defaultConfig.secondary_color) : (config.primary_action_color || defaultConfig.primary_action_color)}; transition: width 1s ease-out;"></div>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `}
+              </div>
+            </div>
+            
+            ${totalVotes > 0 ? `
+              <div style="background-color: ${config.card_color || defaultConfig.card_color};" class="p-6 rounded-xl text-center">
+                <p style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 1.2}px;" class="font-bold mb-2">
+                  🎁 The Secret Santa might be: 
+                  <span style="color: ${config.secondary_color || defaultConfig.secondary_color};">${results[0][0]}</span>
+                </p>
+                <p style="color: ${config.text_color || defaultConfig.text_color}; font-size: ${baseSize * 0.9}px;" class="opacity-80">
+                  Based on ${totalVotes} vote${totalVotes !== 1 ? 's' : ''}
+                </p>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+      
+      const form = document.getElementById('vote-form');
+      form.addEventListener('submit', submitVote);
+    }
+
+    async function onConfigChange(config) {
+      const app = document.getElementById('app');
+      const customFont = config.font_family || defaultConfig.font_family;
+      const baseSize = config.font_size || defaultConfig.font_size;
+      const baseFontStack = 'Arial, sans-serif';
+      
+      app.style.backgroundColor = config.background_color || defaultConfig.background_color;
+      app.style.fontFamily = `${customFont}, ${baseFontStack}`;
+      
+      const appTitle = document.getElementById('app-title');
+      if (appTitle) {
+        appTitle.textContent = config.app_title || defaultConfig.app_title;
+        appTitle.style.color = config.text_color || defaultConfig.text_color;
+        appTitle.style.fontSize = `${baseSize * 2.5}px`;
+      }
+      
+      const subtitle = document.getElementById('subtitle');
+      if (subtitle) {
+        subtitle.textContent = config.subtitle || defaultConfig.subtitle;
+        subtitle.style.color = config.text_color || defaultConfig.text_color;
+        subtitle.style.fontSize = `${baseSize * 1.2}px`;
+      }
+      
+      const instructionText = document.getElementById('instruction-text');
+      if (instructionText) {
+        instructionText.textContent = config.instruction_text || defaultConfig.instruction_text;
+        instructionText.style.color = config.text_color || defaultConfig.text_color;
+        instructionText.style.fontSize = `${baseSize * 0.9}px`;
+      }
+      
+      const submitBtn = document.getElementById('submit-btn');
+      if (submitBtn) {
+        submitBtn.textContent = config.vote_button_text || defaultConfig.vote_button_text;
+        submitBtn.style.backgroundColor = config.primary_action_color || defaultConfig.primary_action_color;
+        submitBtn.style.color = config.text_color || defaultConfig.text_color;
+        submitBtn.style.fontSize = `${baseSize * 1.1}px`;
+      }
+      
+      const resultsTitle = document.getElementById('results-title');
+      if (resultsTitle) {
+        resultsTitle.textContent = config.results_title || defaultConfig.results_title;
+        resultsTitle.style.color = config.text_color || defaultConfig.text_color;
+        resultsTitle.style.fontSize = `${baseSize * 1.5}px`;
+      }
+    }
+
+    function mapToCapabilities(config) {
+      return {
+        recolorables: [
+          {
+            get: () => config.background_color || defaultConfig.background_color,
+            set: (value) => {
+              config.background_color = value;
+              window.elementSdk.setConfig({ background_color: value });
+            }
+          },
+          {
+            get: () => config.card_color || defaultConfig.card_color,
+            set: (value) => {
+              config.card_color = value;
+              window.elementSdk.setConfig({ card_color: value });
+            }
+          },
+          {
+            get: () => config.text_color || defaultConfig.text_color,
+            set: (value) => {
+              config.text_color = value;
+              window.elementSdk.setConfig({ text_color: value });
+            }
+          },
+          {
+            get: () => config.primary_action_color || defaultConfig.primary_action_color,
+            set: (value) => {
+              config.primary_action_color = value;
+              window.elementSdk.setConfig({ primary_action_color: value });
+            }
+          },
+          {
+            get: () => config.secondary_color || defaultConfig.secondary_color,
+            set: (value) => {
+              config.secondary_color = value;
+              window.elementSdk.setConfig({ secondary_color: value });
+            }
+          }
+        ],
+        borderables: [],
+        fontEditable: {
+          get: () => config.font_family || defaultConfig.font_family,
+          set: (value) => {
+            config.font_family = value;
+            window.elementSdk.setConfig({ font_family: value });
+          }
+        },
+        fontSizeable: {
+          get: () => config.font_size || defaultConfig.font_size,
+          set: (value) => {
+            config.font_size = value;
+            window.elementSdk.setConfig({ font_size: value });
+          }
+        }
+      };
+    }
+
+    function mapToEditPanelValues(config) {
+      return new Map([
+        ["app_title", config.app_title || defaultConfig.app_title],
+        ["subtitle", config.subtitle || defaultConfig.subtitle],
+        ["instruction_text", config.instruction_text || defaultConfig.instruction_text],
+        ["vote_button_text", config.vote_button_text || defaultConfig.vote_button_text],
+        ["results_title", config.results_title || defaultConfig.results_title]
+      ]);
+    }
+
+    async function init() {
+      if (window.elementSdk) {
+        window.elementSdk.init({
+          defaultConfig,
+          onConfigChange,
+          mapToCapabilities,
+          mapToEditPanelValues
+        });
+      }
+      
+      const result = await window.dataSdk.init(dataHandler);
+      if (!result.isOk) {
+        console.error("Failed to initialize Data SDK");
+      }
+    }
+
+    init();
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9aeec02f40113b7f',t:'MTc2NTg5NDA4NS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
